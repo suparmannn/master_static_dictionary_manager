@@ -23,6 +23,7 @@ DB_CONFIG = {
     "port": 5432,
     "user": "neondb_owner",
     "password": "npg_YMgXe9aZ2Lir",
+    "sslmode": "require",
 }
 
 ROLE_OPTIONS = ["Developer", "System Analyst", "Business Analyst", "Implementor"]
@@ -87,10 +88,18 @@ def get_conn():
                 port=st.secrets["connections"]["postgresql"]["port"],
                 database=st.secrets["connections"]["postgresql"]["database"],
                 user=st.secrets["connections"]["postgresql"]["username"],
-                password=st.secrets["connections"]["postgresql"]["password"]
+                password=st.secrets["connections"]["postgresql"]["password"],
+                sslmode="require"  # 
             )
         else:
-            conn = psycopg2.connect(**DB_CONFIG)
+            conn = psycopg2.connect(
+                host=DB_CONFIG["host"],
+                database=DB_CONFIG["database"],
+                port=DB_CONFIG["port"],
+                user=DB_CONFIG["user"],
+                password=DB_CONFIG["password"],
+                sslmode="require"  #
+            )
         conn.autocommit = False
         return conn
     except Exception as e:
@@ -100,15 +109,14 @@ def get_conn():
 def _fresh_conn():
     """Non-cached connection for write ops."""
     try:
-        # Tambahkan schema di parameter koneksi
+        # Hapus parameter 'options', tambahkan sslmode
         conn = psycopg2.connect(
             host=DB_CONFIG["host"],
             database=DB_CONFIG["database"],
             port=DB_CONFIG["port"],
             user=DB_CONFIG["user"],
             password=DB_CONFIG["password"],
-            sslmode=DB_CONFIG.get("sslmode", "require"),
-            options="-c search_path=data,public"  # ⬅️ TAMBAHKAN INI!
+            sslmode="require"  # Wajib untuk Neon
         )
         conn.autocommit = False
         return conn
@@ -219,7 +227,7 @@ def insert_master_record(rec):
 
 
 def insert_child_record(parent_id, child):
-    sql = """INSERT INTO mn_dictionary_master_child
+    sql = """INSERT INTO data.mn_dictionary_master_child
              (dict_field_id, col_key, col_label, col_path, sort_order, is_active)
              VALUES (%s,%s,%s,%s,%s,%s) RETURNING id"""
     params = (
@@ -239,7 +247,7 @@ def update_master_record(rec_id, data):
         params.append(v)
     sets.append("updated_at = NOW()")
     params.append(rec_id)
-    sql = f"UPDATE mn_dictionary_master SET {', '.join(sets)} WHERE id = %s"
+    sql = f"UPDATE data.mn_dictionary_master SET {', '.join(sets)} WHERE id = %s"
     execute_sql(sql, params)
 
 
@@ -251,16 +259,16 @@ def update_child_record(child_id, data):
         params.append(v)
     sets.append("updated_at = NOW()")
     params.append(child_id)
-    sql = f"UPDATE mn_dictionary_master_child SET {', '.join(sets)} WHERE id = %s"
+    sql = f"UPDATE data.mn_dictionary_master_child SET {', '.join(sets)} WHERE id = %s"
     execute_sql(sql, params)
 
 
 def delete_master_record(rec_id):
-    execute_sql("DELETE FROM mn_dictionary_master WHERE id = %s", (rec_id,))
+    execute_sql("DELETE FROM data.mn_dictionary_master WHERE id = %s", (rec_id,))
 
 
 def delete_child_record(child_id):
-    execute_sql("DELETE FROM mn_dictionary_master_child WHERE id = %s", (child_id,))
+    execute_sql("DELETE FROM data.mn_dictionary_master_child WHERE id = %s", (child_id,))
 
 
 # ══════════════════════════════════════════════════════════════
@@ -555,14 +563,14 @@ def generate_insert_sql(records):
         ]
         vals = [_sql_val(r.get(c)) for c in cols]
         lines.append(
-            f"INSERT INTO mn_dictionary_master ({', '.join(cols)})\n"
+            f"INSERT INTO data.mn_dictionary_master ({', '.join(cols)})\n"
             f"  VALUES ({', '.join(vals)});"
         )
         if r.get("children"):
             lines.append("-- children for: " + r["field_json"])
             for ch in r["children"]:
                 lines.append(
-                    f"INSERT INTO mn_dictionary_master_child "
+                    f"INSERT INTO data.mn_dictionary_master_child "
                     f"(dict_field_id, col_key, col_label, col_path, sort_order, is_active)\n"
                     f"  VALUES (currval('mn_dictionary_master_id_seq'), "
                     f"{_sql_val(ch['col_key'])}, {_sql_val(ch['col_label'])}, "
@@ -576,7 +584,7 @@ def generate_update_sql(records):
     lines = ["-- Generated UPDATE statements (UPSERT logic)", f"-- {datetime.now().isoformat()}", ""]
     for r in records:
         lines.append(
-            f"UPDATE mn_dictionary_master SET\n"
+            f"UPDATE data.mn_dictionary_master SET\n"
             f"  label       = {_sql_val(r['label'])},\n"
             f"  type        = {_sql_val(r['type'])},\n"
             f"  api_pointer = {_sql_val(r.get('api_pointer'))},\n"
