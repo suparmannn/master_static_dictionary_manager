@@ -98,21 +98,18 @@ def get_conn():
 
 
 def _fresh_conn():
-    """Koneksi database — pakai secrets dulu, fallback ke DB_CONFIG."""
+    """Non-cached connection for write ops."""
     try:
-        # Coba pakai secrets (untuk deployment)
-        if "connections" in st.secrets:
-            conn = psycopg2.connect(
-                host=st.secrets["connections"]["postgresql"]["host"],
-                port=st.secrets["connections"]["postgresql"]["port"],
-                database=st.secrets["connections"]["postgresql"]["database"],
-                user=st.secrets["connections"]["postgresql"]["username"],
-                password=st.secrets["connections"]["postgresql"]["password"]
-            )
-        else:
-            # Fallback ke DB_CONFIG lokal (untuk development)
-            conn = psycopg2.connect(**DB_CONFIG)
-        
+        # Tambahkan schema di parameter koneksi
+        conn = psycopg2.connect(
+            host=DB_CONFIG["host"],
+            database=DB_CONFIG["database"],
+            port=DB_CONFIG["port"],
+            user=DB_CONFIG["user"],
+            password=DB_CONFIG["password"],
+            sslmode=DB_CONFIG.get("sslmode", "require"),
+            options="-c search_path=data,public"  # ⬅️ TAMBAHKAN INI!
+        )
         conn.autocommit = False
         return conn
     except Exception as e:
@@ -145,7 +142,7 @@ def fetch_master(filters=None):
     if not conn:
         return pd.DataFrame()
     try:
-        q = "SELECT * FROM mn_dictionary_master"
+        q = "SELECT * FROM data.mn_dictionary_master"
         params = []
         clauses = []
         if filters:
@@ -172,7 +169,7 @@ def fetch_children(parent_id):
         return pd.DataFrame()
     try:
         return pd.read_sql(
-            "SELECT * FROM mn_dictionary_master_child WHERE dict_field_id=%s ORDER BY sort_order",
+            "SELECT * FROM data.mn_dictionary_master_child WHERE dict_field_id=%s ORDER BY sort_order",
             conn,
             params=(parent_id,),
         )
@@ -202,7 +199,7 @@ def execute_sql(sql, params=None, fetch=False):
 
 
 def insert_master_record(rec):
-    sql = """INSERT INTO mn_dictionary_master
+    sql = """INSERT INTO data.mn_dictionary_master
              (menu_grp, prog_id, app_code, field_json, label, type,
               api_pointer, path, other_column,
               comp_operation, comp_source, comp_formula, comp_filter,
